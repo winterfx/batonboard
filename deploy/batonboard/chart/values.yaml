@@ -1,0 +1,57 @@
+# Chart defaults. Real deployments override these via values/values-<env>.yaml.
+# Defaults are intentionally safe/minimal: ingress off, single replica.
+serviceName: batonboard
+# The server is a singleton (in-memory daemon/dashboard WS hub, no shared bus) —
+# keep replicaCount at 1 and use Recreate so rollouts never run two pods at once.
+replicaCount: 1
+strategy: Recreate
+appVersion: ""
+
+image:
+  repository: batonboard
+  tag: ""
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 80
+
+container:
+  port: 8080
+
+config:
+  HOST: "0.0.0.0"
+  PORT: "8080"
+  DB_DRIVER: "sqlite"
+  DATA_DIR: "/data"
+  ARCHIVE_DIR: "/data/archives"
+  COOKIE_SECURE: "false"
+
+secretName: ""
+
+ingress:
+  enabled: false
+  className: alb
+  scheme: internal
+  host: ""
+  certificateArn: ""
+  idleTimeoutSeconds: 3600
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+hpa:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 4
+  cpuUtilization: 80
+
+persistence:
+  enabled: false
+  size: 5Gi
+  storageClass: ""

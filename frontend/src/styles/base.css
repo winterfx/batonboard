@@ -1,0 +1,169 @@
+/* =============================================================================
+ * batonboard shared base styles — animation primitives + scrollbars + a11y
+ * Borrowed from Multica's base.css. Kept the motion tokens we'll wire up in
+ * Phase D: chat-text-shimmer, border-beam, nav-progress-sweep, onboarding-enter.
+ * ============================================================================= */
+
+/* Onboarding / list entry — 400ms fade + 4px rise. Apply on mount; pair with
+ * `key=…` remount to replay on context switch. `both` fill-mode commits the
+ * `from` styles pre-animation to avoid a single-frame flash. */
+@keyframes onboarding-enter {
+  from { opacity: 0; transform: translateY(4px); }
+}
+
+.animate-onboarding-enter {
+  animation: onboarding-enter 0.4s ease both;
+}
+
+/* ChatGPT-style "thinking" shimmer for inline text — a soft light sweep runs
+ * across the glyphs, signalling "the agent is doing something" without a
+ * separate spinner. Pure CSS: linear-gradient clipped to the text shape, the
+ * gradient slid across via background-position. Uses muted → foreground
+ * tokens so the effect adapts to light/dark without per-mode overrides.
+ *
+ * Apply to a <span> wrapping the label only — not the whole pill, since the
+ * timer counter and Cancel button shouldn't shimmer. */
+@keyframes chat-text-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.animate-chat-text-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--muted-foreground) 0%,
+    var(--muted-foreground) 35%,
+    var(--foreground) 50%,
+    var(--muted-foreground) 65%,
+    var(--muted-foreground) 100%
+  );
+  background-size: 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: chat-text-shimmer 2.5s linear infinite;
+}
+
+/* Navigation progress bar: 2px brand-colored indeterminate sweep at the top
+ * of the dashboard while an API call is in flight. */
+@keyframes nav-progress-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.animate-nav-progress-sweep {
+  animation: nav-progress-sweep 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Border beam: a brand-tinted highlight sweeps continuously around the
+ * element's rounded border, drawing the eye to a "running" task card.
+ * Built with a conic-gradient on a ::before whose mask carves out a 1px ring;
+ * an animated @property angle drives the rotation so only the gradient
+ * repaints, not layout. The ring respects `border-radius: inherit`, so any
+ * rounded host picks up the right curvature for free. */
+@property --border-beam-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes border-beam-rotate {
+  to { --border-beam-angle: 360deg; }
+}
+
+.border-beam {
+  position: relative;
+}
+
+.border-beam::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--border-beam-angle),
+    transparent 0deg,
+    transparent 220deg,
+    #ffbe7b 245deg,
+    #ff8a4c 270deg,
+    #ff5c1f 295deg,
+    #ff8a4c 320deg,
+    #ffbe7b 345deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask-composite: exclude;
+  animation: border-beam-rotate 3.2s linear infinite;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .border-beam::before {
+    animation: none;
+    background: linear-gradient(90deg, #ffbe7b, #ff8a4c, #ff5c1f);
+  }
+}
+
+/* Sonner toast: align icon to first line of text, not vertically centered */
+[data-sonner-toast] {
+  align-items: flex-start !important;
+}
+
+[data-sonner-toast] [data-icon] {
+  margin-top: 2.5px;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+  *::-webkit-scrollbar { width: 6px; height: 6px; }
+  *::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+  *::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 3px; }
+  *::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+  body {
+    @apply bg-background text-foreground;
+    font-size: 18px;
+    line-height: 1.6;
+  }
+  html {
+    @apply font-sans;
+    text-autospace: ideograph-alpha ideograph-numeric;
+  }
+
+  @media (max-width: 767px), (pointer: coarse) {
+    input:not([type="button"]):not([type="checkbox"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not([type="image"]):not([type="radio"]):not([type="range"]):not([type="reset"]):not([type="submit"]),
+    textarea,
+    select,
+    [contenteditable]:not([contenteditable="false"]) {
+      font-size: 18px !important;
+    }
+  }
+}
+
+/* Monospace runs (terminal/log output, code) must render glyph-for-glyph.
+ * Geist Mono ships ligatures + contextual alternates that fuse repeated
+ * box-drawing/dash characters (═ ─ = etc.) into overlapping, scrambled
+ * shapes — see the garbled `═══ cwd ═══` separators in tool output. Force
+ * each glyph to stand alone wherever we apply the mono font. */
+.font-mono {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+
+.sketchy-border {
+  border: 2px solid var(--border);
+  border-radius: 2px;
+  box-shadow: 2px 2px 0 var(--border);
+}
+
+.paper-shadow {
+  box-shadow: 3px 3px 0 oklch(0.35 0.04 50 / 15%);
+}

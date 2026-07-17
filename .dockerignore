@@ -1,0 +1,13 @@
+# Keep the build context small and reproducible.
+.git
+**/node_modules
+frontend/dist
+backend-go/bin
+backend-go/internal/webui/dist
+backend-go/internal/extbundle/dist
+dist
+*.md
+deploy
+.claude
+**/*_test.go
+data

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Wails fills {{.Info.*}} from wails.json at build time. The one value worth
+  setting deliberately is LSMinimumSystemVersion: it is the floor for the
+  WKWebView engine, which gates CSS support (Tailwind v4 uses OKLCH, needs
+  Safari 15.4+; :has() needs 15.4+). 13.0 is a safe, modern floor — raise it
+  if you adopt newer CSS and lower it only after testing on that macOS.
+-->
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>{{.Info.ProductName}}</string>
+    <key>CFBundleExecutable</key>
+    <string>{{.Name}}</string>
+    <key>CFBundleIdentifier</key>
+    <string>app.batonboard.desktop</string>
+    <key>CFBundleVersion</key>
+    <string>{{.Info.ProductVersion}}</string>
+    <key>CFBundleShortVersionString</key>
+    <string>{{.Info.ProductVersion}}</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>{{.Info.Copyright}}</string>
+</dict>
+</plist>

@@ -1,0 +1,68 @@
+name: CI
+
+# Runs the Go unit tests and golangci-lint on every PR and on pushes to main.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend-go/go.mod
+          cache-dependency-path: backend-go/go.sum
+
+      - name: go test ./...
+        run: go test ./... -count=1
+        working-directory: backend-go
+
+  lint:
+    name: golangci-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend-go/go.mod
+          cache-dependency-path: backend-go/go.sum
+
+      - name: golangci-lint
+        # v7 is the first action release that supports golangci-lint v2.
+        uses: golangci/golangci-lint-action@v7
+        with:
+          # Config is .golangci.yml (version: "2") -> needs golangci-lint v2.
+          # Must be built with Go >= go.mod's target (1.25.0); v2.1.6 was
+          # built with go1.24 and the action's version gate rejected it.
+          # v2.5.0 is built with go1.25.1.
+          version: v2.5.0
+          working-directory: backend-go
+
+  daemon-version:
+    name: daemon version bump guard
+    # PR-only: enforce that daemon changes carry a cmd/daemon/VERSION bump so
+    # the server can flag out-of-date daemons. See scripts/bump-daemon.sh.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Need both base and head commits present to diff the PR's changes.
+          fetch-depth: 0
+      - name: require VERSION bump when the daemon changes
+        run: scripts/check-daemon-version-bump.sh "$BASE_SHA" "$HEAD_SHA"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}

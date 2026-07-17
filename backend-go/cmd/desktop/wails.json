@@ -1,0 +1,16 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "batonboard",
+  "outputfilename": "batonboard",
+  "frontend:dir": "../../../frontend",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "author": {
+    "name": "winterfx"
+  },
+  "info": {
+    "productName": "Open Kanban",
+    "comments": "Local single-user Open Kanban"
+  }
+}

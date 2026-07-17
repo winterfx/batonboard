@@ -1,0 +1,156 @@
+:root {
+  --bg: #ffffff;
+  --fg: #1c1917;
+  --muted: #78716c;
+  --border: #1c1917;
+  --accent: #f59e0b;
+  --accent-fg: #1c1917;
+  --error: #dc2626;
+  --ok: #16a34a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  width: 360px;
+  margin: 0;
+  padding: 14px;
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+h1 {
+  margin: 0 0 2px;
+  font-size: 16px;
+}
+
+.sub {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+.view[hidden] {
+  display: none;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+  color: var(--fg);
+  padding: 7px 9px;
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  box-shadow: 2px 2px 0 var(--border);
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+}
+
+.row .grow {
+  flex: 1;
+}
+
+button[type="submit"] {
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 9px 12px;
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  box-shadow: 2px 2px 0 var(--border);
+}
+
+button[type="submit"]:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
+button[type="submit"]:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.who {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.error {
+  margin: 0;
+  color: var(--error);
+  font-weight: 600;
+}
+
+.status {
+  margin: 0;
+  font-weight: 600;
+}
+
+.status.ok {
+  color: var(--ok);
+}
+
+.status.error {
+  color: var(--error);
+}

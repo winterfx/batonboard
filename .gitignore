@@ -1,0 +1,71 @@
+# SQLite databases (clean break per refactor plan)
+data/*.db
+data/*.db-shm
+data/*.db-wal
+backend-go/data/*.db
+backend-go/data/*.db-shm
+backend-go/data/*.db-wal
+
+# Archived task transcripts cached by the server at archive time —
+# runtime state, never source.
+backend-go/data/archives/
+data/archives/
+
+# Marketplace source clones cached by the server — runtime state,
+# re-creatable by re-syncing each marketplace_sources row.
+backend-go/data/marketplace-cache/
+data/marketplace-cache/
+
+# Default marketplace baked into the image at build time: CI clones the repo
+# into marketplace-seed/ right before `docker build`. Track only the .gitkeep
+# so the dir exists in the build context; never commit the cloned content.
+/marketplace-seed/*
+!/marketplace-seed/.gitkeep
+
+# Handoff-baton full-text spills the daemon writes into shared workspaces
+# during multi-agent conversations — session records, never source.
+.handoff/
+
+# Built binaries
+backend-go/bin/
+backend-go/cockpit
+backend-go/server
+backend-go/daemon
+backend-go/cmd/server/server
+backend-go/cmd/daemon/daemon
+bin/
+dist/
+
+# Reports / generated workspaces
+data/reports/
+data/workspaces/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/tsconfig.tsbuildinfo
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+backend-go/internal/webui/dist/
+backend-go/internal/extbundle/dist/
+
+# Local presentation / review artifacts (not part of the app)
+/AGENTS.md
+/build_deck.js
+/batonboard-review.pptx
+/x-screenshot.png
+
+# Claude Code local (per-machine) config — never commit personal permissions/locks
+.claude/settings.local.json
+.claude/launch.json
+.claude/*.lock

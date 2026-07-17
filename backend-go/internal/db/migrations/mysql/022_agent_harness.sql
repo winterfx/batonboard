@@ -1,0 +1,1 @@
+ALTER TABLE agents ADD COLUMN harness VARCHAR(32) NOT NULL DEFAULT 'claude';

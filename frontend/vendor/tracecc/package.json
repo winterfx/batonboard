@@ -1,0 +1,21 @@
+{
+  "name": "tracecc",
+  "version": "1.0.0-vendor",
+  "description": "Vendored copy of tracecc — patched to be browser-safe for the batonboard frontend.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./lib/browser.js",
+  "types": "./lib/browser.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/browser.d.ts",
+      "default": "./lib/browser.js"
+    }
+  },
+  "files": [
+    "lib/browser.js",
+    "lib/browser.d.ts",
+    "generate-report.js",
+    "analyze-lib.js"
+  ]
+}

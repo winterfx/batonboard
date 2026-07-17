@@ -1,0 +1,22 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/source-serif-4";
+
+@import "./styles/tokens.css";
+@import "./styles/base.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@source "./**/*.{ts,tsx}";
+
+/* Font stacks (--font-sans/serif/mono) are defined once in styles/tokens.css
+   under @theme. Don't redefine them here — a second definition reintroduces
+   the dev-only serif-fallback bug. */
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="popup.css" />
+    <title>Send to Kanban</title>
+  </head>
+  <body>
+    <!-- LOGIN VIEW -->
+    <section id="login-view" class="view" hidden>
+      <h1>Open Kanban</h1>
+      <p class="sub">Sign in to send pages to your kanban.</p>
+      <form id="login-form">
+        <label>
+          Email
+          <input id="email" type="email" autocomplete="username" required />
+        </label>
+        <label>
+          Password
+          <input id="password" type="password" autocomplete="current-password" required />
+        </label>
+        <button id="login-btn" type="submit">Sign in</button>
+        <p id="login-error" class="error" hidden></p>
+      </form>
+    </section>
+
+    <!-- CAPTURE VIEW -->
+    <section id="capture-view" class="view" hidden>
+      <header class="topbar">
+        <span id="who" class="who"></span>
+        <button id="logout-btn" class="link" type="button">Log out</button>
+      </header>
+
+      <form id="task-form">
+        <label>
+          Title
+          <input id="title" type="text" required />
+        </label>
+
+        <label>
+          Content
+          <textarea id="description" rows="8"></textarea>
+        </label>
+
+        <div class="row">
+          <label class="grow">
+            Agent
+            <select id="agent"></select>
+          </label>
+          <label>
+            Priority
+            <select id="priority">
+              <option value="">—</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
+        </div>
+
+        <button id="send-btn" type="submit">Send to Kanban</button>
+        <p id="task-status" class="status" hidden></p>
+      </form>
+    </section>
+
+    <script src="config.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

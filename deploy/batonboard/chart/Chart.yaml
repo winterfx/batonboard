@@ -1,0 +1,7 @@
+apiVersion: v2
+name: batonboard
+description: batonboard — agent operations console (Go API + embedded SPA)
+type: application
+version: 0.1.0
+# appVersion is the image tag; overridden at deploy time via `--set appVersion=<VERSION>`.
+appVersion: "0.0.0"

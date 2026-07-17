@@ -1,0 +1,107 @@
+# Example values for deploying batonboard to AWS EKS.
+# Copy to values-<env>.yaml and replace every REPLACE token with your
+# environment's real values before deploying.
+# appVersion (the image tag) is injected by build_k8s.sh via `--set appVersion=<VERSION>`.
+
+serviceName: batonboard
+# MUST be 1: the daemon/dashboard WebSocket hub (internal/daemonws) keeps all
+# connections in process memory with no shared bus, so a second replica can't
+# see the first's daemons (→ spurious runtime_offline + missing live updates).
+# Scaling out needs a cross-pod bus first. Recreate strategy (below) keeps even
+# rollouts from briefly running two pods.
+replicaCount: 1
+
+image:
+  # ECR repo for the batonboard image. REPLACE <ACCOUNT_ID> and region.
+  repository: <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/batonboard
+  tag: ""            # empty -> use appVersion (set at deploy time)
+  pullPolicy: Always
+
+# Recreate (not RollingUpdate): the in-memory WS hub makes this a singleton, so
+# the old pod must fully stop before the new one starts — never two at once.
+strategy: Recreate
+
+service:
+  type: NodePort     # fronted by the ALB ingress
+  port: 80
+
+container:
+  port: 8080
+
+# All runtime config -> ConfigMap, injected via envFrom. Keys match the
+# server's env vars (internal/config/config.go). Move secrets (DB password,
+# ENCRYPTION_KEY) into a K8s Secret and set secretName below if you don't
+# want them in the ConfigMap.
+config:
+  HOST: "0.0.0.0"
+  PORT: "8080"
+  # --- MySQL (managed RDS) ---
+  DB_DRIVER: "mysql"
+  DB_SERVICE_HOST: "REPLACE.your-rds-host.rds.amazonaws.com"
+  DB_SERVICE_PORT: "3306"
+  DB_SERVICE_USER: "REPLACE"
+  DB_SERVICE_PASSWORD: "REPLACE"
+  DB_SERVICE_NAME: "batonboard"   # auto-created on boot (CREATE DATABASE IF NOT EXISTS)
+  # The app supports TLS to the DB (DB_SERVICE_SSL=true, with the Amazon RDS
+  # CA bundle embedded for DB_SERVICE_SSL_VERIFY=true).
+  DB_SERVICE_SSL: "true"
+  # --- base path + public URLs ---
+  # BASE_PATH must match the SPA's build-time VITE_BASE_PATH (empty = served
+  # at the root). SERVER_URL == DASHBOARD_URL == origin + base path; it's
+  # reported to daemons during pairing (they connect wss://<host>/ws/daemon).
+  BASE_PATH: ""
+  SERVER_URL: "https://REPLACE.example.com"
+  DASHBOARD_URL: "https://REPLACE.example.com"
+  COOKIE_SECURE: "true"
+  # --- writable paths (mounted volume) ---
+  DATA_DIR: "/data"
+  ARCHIVE_DIR: "/data/archives"
+  # AES-256 key (base64 of 32 bytes) used to encrypt per-user Jira/GitHub
+  # tokens before they're stored in the DB. Without it the Settings dialog
+  # rejects token saves with "encryption_not_configured". Rotating it makes
+  # all previously-stored tokens undecryptable, so treat it as stable.
+  # Generate one with: head -c 32 /dev/urandom | base64
+  # ENCRYPTION_KEY: "REPLACE"
+  # --- default plugin marketplaces (optional) ---
+  # Comma-separated marketplace repo URLs auto-seeded into every user's
+  # sidebar. If the server's network can't clone them at runtime, bake the
+  # content into the image (see marketplace-seed/ + the Dockerfile's
+  # DEFAULT_MARKETPLACE_BAKED_PATH, index-aligned with this list).
+  # DEFAULT_MARKETPLACE_URL: "https://github.com/your-org/your-marketplace"
+
+# Name of a K8s Secret to inject via envFrom (e.g. for DB_SERVICE_PASSWORD and
+# ENCRYPTION_KEY). Empty -> the deployment skips its secretRef envFrom.
+secretName: ""
+
+ingress:
+  enabled: false
+  className: alb
+  scheme: internal
+  host: REPLACE.example.com
+  certificateArn: "REPLACE"
+  # Long-lived WSS daemon/dashboard connections need a generous idle timeout.
+  idleTimeoutSeconds: 3600
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+# HPA disabled: horizontal scaling is unsafe until the WS hub has a shared bus
+# (see replicaCount note). Scale vertically (resources) if the pod is hot.
+hpa:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 1
+  cpuUtilization: 80
+
+persistence:
+  # /data caches archived task transcripts + marketplace git clones. emptyDir
+  # is acceptable for ephemeral environments (archives are re-fetchable from
+  # the daemon); enable a PVC if archives must survive pod restarts.
+  enabled: false
+  size: 5Gi
+  storageClass: ""

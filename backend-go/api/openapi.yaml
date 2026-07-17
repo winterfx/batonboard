@@ -1,0 +1,995 @@
+openapi: 3.0.3
+info:
+  title: batonboard API
+  description: |
+    Task-dispatch backend for batonboard. Manages users, runtimes (daemon machines),
+    agents (CLI bindings), and tasks dispatched to AI coding agents (Claude, Codex).
+  version: 0.1.0
+  license:
+    name: MIT
+
+servers:
+  - url: http://localhost:8787
+    description: Local development
+
+tags:
+  - name: auth
+    description: Google OAuth login and session management
+  - name: pairing
+    description: Daemon registration flow
+  - name: agents
+    description: Agent CRUD (CLI bindings on runtimes)
+  - name: tasks
+    description: Task lifecycle and chat
+  - name: runtimes
+    description: Runtime directory browsing
+  - name: websocket
+    description: Real-time WebSocket endpoints
+  - name: health
+    description: Health check
+
+# ---------------------------------------------------------------------------
+# Security
+# ---------------------------------------------------------------------------
+security:
+  - sessionCookie: []
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: ot_session
+      description: HTTP-only session cookie set after OAuth login.
+    daemonToken:
+      type: http
+      scheme: bearer
+      description: |
+        Daemon token (prefix `mdt_`) issued during pairing. Used by the daemon
+        binary to authenticate WS and pairing/claim requests.
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+    User:
+      type: object
+      required: [id, email]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+        avatar_url:
+          type: string
+          format: uri
+
+    Agent:
+      type: object
+      required: [id, runtime_id, kind, name, working_dir, handles, is_default, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        runtime_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [claude, codex]
+        name:
+          type: string
+        working_dir:
+          type: string
+        handles:
+          type: array
+          items:
+            type: string
+        is_default:
+          type: boolean
+        version:
+          type: string
+        status:
+          type: string
+          enum: [idle, running]
+        created_at:
+          type: string
+          format: date-time
+
+    CreateAgentRequest:
+      type: object
+      required: [runtime_id, kind, name, working_dir]
+      properties:
+        runtime_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [claude, codex]
+        name:
+          type: string
+        working_dir:
+          type: string
+        handles:
+          type: array
+          items:
+            type: string
+        is_default:
+          type: boolean
+
+    Task:
+      type: object
+      required: [id, title, status, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [todo, running, review, done]
+        assigned_agent_id:
+          type: string
+          format: uuid
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        conclusion:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateTaskRequest:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        assigned_agent_id:
+          type: string
+          format: uuid
+
+    Message:
+      type: object
+      required: [id, task_id, role, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [user, agent, system]
+        kind:
+          type: string
+          enum: [text, thinking, tool_use, tool_result, error, done, status]
+        content:
+          type: string
+        meta:
+          type: object
+        created_at:
+          type: string
+          format: date-time
+
+    StartTaskRequest:
+      type: object
+      properties:
+        agent_id:
+          type: string
+          format: uuid
+          description: Override the task's assigned_agent_id for this run.
+
+    ChatRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          description: User message to continue the conversation.
+
+    DirEntry:
+      type: object
+      required: [name, is_dir]
+      properties:
+        name:
+          type: string
+        is_dir:
+          type: boolean
+
+    ListDirResponse:
+      type: object
+      properties:
+        path:
+          type: string
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/DirEntry'
+        roots:
+          type: array
+          items:
+            type: string
+          description: Set when path is empty — the daemon's configured browse_roots.
+        error:
+          type: string
+
+    PairingStartRequest:
+      type: object
+      required: [callback_url]
+      properties:
+        callback_url:
+          type: string
+          format: uri
+          description: Must be a localhost HTTP(S) URL.
+        hostname:
+          type: string
+        os:
+          type: string
+        arch:
+          type: string
+
+    PairingStartResponse:
+      type: object
+      required: [code, approve_url, expires_at]
+      properties:
+        code:
+          type: string
+          description: 13-char base32 pairing code.
+        approve_url:
+          type: string
+          format: uri
+          description: URL for the user to approve in their browser.
+        expires_at:
+          type: string
+          format: date-time
+
+    PairingPreviewResponse:
+      type: object
+      required: [code, status, expires_at]
+      properties:
+        code:
+          type: string
+        hostname:
+          type: string
+        os:
+          type: string
+        arch:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, consumed]
+        expires_at:
+          type: string
+          format: date-time
+        already_mine:
+          type: boolean
+
+    PairingApproveRequest:
+      type: object
+      required: [code, runtime_name]
+      properties:
+        code:
+          type: string
+        runtime_name:
+          type: string
+
+    PairingApproveResponse:
+      type: object
+      required: [runtime_id, callback_url]
+      properties:
+        runtime_id:
+          type: string
+          format: uuid
+        callback_url:
+          type: string
+          format: uri
+
+    PairingClaimRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+
+    PairingClaimResponse:
+      type: object
+      required: [daemon_token, runtime_id, server_url]
+      properties:
+        daemon_token:
+          type: string
+          description: "Plaintext token (prefix mdt_). Store securely."
+        runtime_id:
+          type: string
+          format: uuid
+        server_url:
+          type: string
+          format: uri
+
+# ---------------------------------------------------------------------------
+# Paths
+# ---------------------------------------------------------------------------
+paths:
+  # --- Health ---------------------------------------------------------------
+  /api/health:
+    get:
+      tags: [health]
+      summary: Health check
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  ts:
+                    type: integer
+                    description: Unix milliseconds
+
+  # --- Auth -----------------------------------------------------------------
+  /auth/login:
+    get:
+      tags: [auth]
+      summary: Redirect to Google OAuth consent screen
+      security: []
+      parameters:
+        - name: next
+          in: query
+          schema:
+            type: string
+          description: Local path to redirect after login (default "/").
+      responses:
+        '302':
+          description: Redirect to Google
+        '503':
+          description: OAuth not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/callback:
+    get:
+      tags: [auth]
+      summary: Google OAuth callback (not called directly)
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect to dashboard with session cookie set
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Destroy session
+      responses:
+        '204':
+          description: Session destroyed
+
+  /dev/login:
+    get:
+      tags: [auth]
+      summary: Dev-only bypass login (only available when DEV_AUTH_BYPASS_EMAIL is set)
+      security: []
+      parameters:
+        - name: next
+          in: query
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect to dashboard with session cookie set
+
+  # --- User -----------------------------------------------------------------
+  /api/me:
+    get:
+      tags: [auth]
+      summary: Current authenticated user
+      responses:
+        '200':
+          description: User info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # --- Agents ---------------------------------------------------------------
+  /api/agents:
+    get:
+      tags: [agents]
+      summary: List all agents for the current user
+      responses:
+        '200':
+          description: Agent list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Agent'
+    post:
+      tags: [agents]
+      summary: Create a new agent
+      description: |
+        Validates the working directory through the daemon (RPC to the runtime)
+        before persisting. The runtime must be online.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAgentRequest'
+      responses:
+        '201':
+          description: Agent created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  working_dir:
+                    type: string
+                    description: Resolved absolute path returned by the daemon.
+        '400':
+          description: Missing fields or invalid working directory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Runtime not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Runtime offline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/agents/{id}:
+    delete:
+      tags: [agents]
+      summary: Delete an agent
+      description: |
+        Removes the agent binding from the database. If `delete_workdir=true`
+        is set, the daemon is also asked to `rm -rf` the agent's `working_dir`
+        before the DB row is deleted. The daemon enforces `browse_roots` for
+        that removal (paths outside the allow-list are refused) and additionally
+        refuses to delete a path that is itself a configured root.
+
+        The delete is refused while at least one task is still in `running`
+        status on this agent.
+
+        Either RPC failure (daemon offline, timeout, refusal) short-circuits
+        the DB delete so the operator can retry or fall back to deleting
+        without removing the directory.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: delete_workdir
+          in: query
+          required: false
+          description: |
+            When `true`, the daemon is asked to remove the agent's working
+            directory after the DB row goes away. Default `false`.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '204':
+          description: Deleted
+        '400':
+          description: Daemon refused to remove the working directory (outside `browse_roots`, symlink, or a configured root itself)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Agent not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: At least one task is still running on this agent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Daemon RPC failed for an unrecognized reason
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Daemon is offline; cannot remove the working directory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504':
+          description: Daemon RPC timed out
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # --- Tasks ----------------------------------------------------------------
+  /api/tasks:
+    get:
+      tags: [tasks]
+      summary: List tasks (newest first)
+      responses:
+        '200':
+          description: Task list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Task'
+    post:
+      tags: [tasks]
+      summary: Create a new task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+      responses:
+        '201':
+          description: Task created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+        '400':
+          description: Missing title
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/tasks/{id}/messages:
+    get:
+      tags: [tasks]
+      summary: Get message history for a task
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Message list (chronological)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Message'
+        '404':
+          description: Task not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/tasks/{id}/start:
+    post:
+      tags: [tasks]
+      summary: Dispatch a task to its assigned agent
+      description: |
+        Flips the task from `todo` to `running` and sends a `run_task` frame to
+        the daemon. The daemon spawns the agent CLI and streams events back via
+        WebSocket.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartTaskRequest'
+      responses:
+        '200':
+          description: Task dispatched
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [running]
+        '400':
+          description: No agent specified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Task or agent not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Task not in `todo` state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Runtime offline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/tasks/{id}/chat:
+    post:
+      tags: [tasks]
+      summary: Send a follow-up message to a task in review
+      description: |
+        Appends a user message, flips the task back to `running`, and dispatches
+        a `chat_message` to the daemon with the prior session ID so the agent
+        resumes context.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '200':
+          description: Chat dispatched
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [running]
+        '400':
+          description: Missing content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Task not in `review` state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Runtime offline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/tasks/{id}/cancel:
+    post:
+      tags: [tasks]
+      summary: Cancel a running task
+      description: |
+        Sends `cancel_task` to the daemon and flips status to `done` with
+        conclusion `cancelled`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Cancelled
+        '404':
+          description: Task not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Task not running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # --- Runtimes -------------------------------------------------------------
+  /api/runtimes/{id}/list-dir:
+    get:
+      tags: [runtimes]
+      summary: Browse a directory on a runtime (via daemon RPC)
+      description: |
+        Proxies a `list_dir` RPC to the daemon. Empty `path` returns the
+        daemon's configured browse_roots.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: path
+          in: query
+          schema:
+            type: string
+          description: Absolute path to list. Empty = return roots.
+      responses:
+        '200':
+          description: Directory listing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListDirResponse'
+        '404':
+          description: Runtime not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Runtime offline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # --- Pairing --------------------------------------------------------------
+  /api/daemon/pairing/start:
+    post:
+      tags: [pairing]
+      summary: Daemon initiates pairing (no auth required)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairingStartRequest'
+      responses:
+        '200':
+          description: Pairing code issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairingStartResponse'
+        '400':
+          description: Invalid callback_url (must be localhost)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/daemon/pairing/preview:
+    get:
+      tags: [pairing]
+      summary: Preview a pairing code (SPA fetches metadata)
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Pairing info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairingPreviewResponse'
+        '404':
+          description: Unknown code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: Code expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/daemon/pairing/approve:
+    post:
+      tags: [pairing]
+      summary: User approves pairing (creates runtime)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairingApproveRequest'
+      responses:
+        '200':
+          description: Runtime created, code approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairingApproveResponse'
+        '404':
+          description: Unknown code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Code not in pending state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: Code expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/daemon/pairing/claim:
+    post:
+      tags: [pairing]
+      summary: Daemon claims approved code, receives token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairingClaimRequest'
+      responses:
+        '200':
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairingClaimResponse'
+        '404':
+          description: Unknown code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Code not approved yet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: Code expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # --- WebSocket ------------------------------------------------------------
+  /ws/daemon:
+    get:
+      tags: [websocket]
+      summary: Daemon WebSocket connection
+      security:
+        - daemonToken: []
+      description: |
+        Persistent WebSocket for daemon ↔ server communication. Authenticated
+        via Bearer token in the Authorization header.
+
+        **Daemon → Server frames:**
+        - `register` — First frame after connect (runtime_id, hostname, os, arch, capabilities)
+        - `heartbeat` — Periodic liveness (every 15s)
+        - `agents_changed` — Capability list updated
+        - `task_event` — Streaming agent output (text, thinking, tool_use, tool_result, error, done, status)
+        - `resp:list_dir` / `resp:validate_dir` / `resp:remove_dir` — Directory RPC replies
+        - `resp:discover_capabilities` / `resp:marketplace_list` / `resp:marketplace_install` / `resp:write_kb_pointer` — Capability/plugin RPC replies
+
+        **Server → Daemon frames:**
+        - `ping` — Liveness probe
+        - `run_task` — Execute an agent run
+        - `chat_message` — Continue a conversation
+        - `cancel_task` — Abort a running task
+        - `req:list_dir` — Browse a directory level (gated by `browse_roots`)
+        - `req:validate_dir` — Check a candidate working_dir (gated by `browse_roots`; optionally mkdir)
+        - `req:remove_dir` — `rm -rf` a directory (gated by `browse_roots`; refuses configured roots themselves)
+        - `req:discover_capabilities` / `req:marketplace_list` / `req:marketplace_install` / `req:write_kb_pointer` — Plugin/KB RPCs
+      responses:
+        '101':
+          description: WebSocket upgrade
+        '401':
+          description: Missing or invalid token
+
+  /ws/dashboard:
+    get:
+      tags: [websocket]
+      summary: Dashboard WebSocket connection
+      description: |
+        Persistent WebSocket for browser real-time updates. Authenticated via
+        the `ot_session` cookie.
+
+        **Server → Dashboard frames:**
+        - `runtime_state` — Runtime online/offline + capabilities snapshot
+        - `task_event` — Streamed agent events for the user's running tasks
+        - `task_update` — Task status change notification
+      responses:
+        '101':
+          description: WebSocket upgrade (sends initial runtime snapshot)
+        '401':
+          description: Missing or invalid session

@@ -1,0 +1,4 @@
+# Placeholder so the marketplace-seed/ dir exists in the Docker build context
+# even when empty. CI populates it by cloning the default marketplace repo
+# before `docker build`; the Dockerfile COPYs the whole dir into the image.
+# Local builds leave it empty -> no default marketplace is baked in.
