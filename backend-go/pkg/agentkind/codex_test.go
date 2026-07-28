@@ -175,6 +175,49 @@ func runTurn(scenario, threadID, threadPath string, notify func(string, any), se
 			},
 		})
 		return
+	case "error-retry":
+		notify("error", map[string]any{
+			"threadId":  threadID,
+			"willRetry": true,
+			"error":     map[string]any{"message": "temporary disconnect"},
+		})
+		notify("item/completed", map[string]any{
+			"threadId": threadID,
+			"item":     map[string]any{"id": "i1", "type": "agentMessage", "text": "recovered"},
+		})
+		notify("turn/completed", map[string]any{
+			"threadId": threadID,
+			"turn":     map[string]any{"id": "turn-1", "status": "completed"},
+		})
+		return
+	case "error-terminal":
+		notify("error", map[string]any{
+			"threadId":  threadID,
+			"willRetry": false,
+			"message":   "authentication expired",
+		})
+		return
+	case "file-change-reasoning":
+		notify("item/started", map[string]any{
+			"threadId": threadID,
+			"item": map[string]any{
+				"id": "i1", "type": "fileChange",
+				"changes": []map[string]any{{"path": "one.go"}, {"path": "two.go"}},
+			},
+		})
+		notify("item/completed", map[string]any{
+			"threadId": threadID,
+			"item":     map[string]any{"id": "i1", "type": "fileChange", "aggregatedOutput": "patch applied"},
+		})
+		notify("item/completed", map[string]any{
+			"threadId": threadID,
+			"item":     map[string]any{"id": "i2", "type": "reasoning", "text": "checking the patch"},
+		})
+		notify("turn/completed", map[string]any{
+			"threadId": threadID,
+			"turn":     map[string]any{"id": "turn-1", "status": "completed"},
+		})
+		return
 	case "approval":
 		// A command execution that requires approval mid-turn. The server→client
 		// request is sent; the turn completes only once the client accepts (see
@@ -338,8 +381,9 @@ func runTurn(scenario, threadID, threadPath string, notify func(string, any), se
 func collectEvents(t *testing.T, scenario string, run Run, tune func(*CodexBackend)) ([]protocol.TaskEvent, error) {
 	t.Helper()
 	b := &CodexBackend{
-		Binary: os.Args[0],
-		Env:    append(os.Environ(), "FAKE_CODEX_APPSERVER="+scenario),
+		Binary:    os.Args[0],
+		ConfigDir: t.TempDir(),
+		Env:       append(StripEnv(os.Environ(), "CODEX_HOME"), "FAKE_CODEX_APPSERVER="+scenario),
 	}
 	if tune != nil {
 		tune(b)
@@ -355,8 +399,9 @@ func collectEvents(t *testing.T, scenario string, run Run, tune func(*CodexBacke
 func collectEventsCtx(t *testing.T, ctx context.Context, scenario string, run Run, tune func(*CodexBackend)) ([]protocol.TaskEvent, error) {
 	t.Helper()
 	b := &CodexBackend{
-		Binary: os.Args[0],
-		Env:    append(os.Environ(), "FAKE_CODEX_APPSERVER="+scenario),
+		Binary:    os.Args[0],
+		ConfigDir: t.TempDir(),
+		Env:       append(StripEnv(os.Environ(), "CODEX_HOME"), "FAKE_CODEX_APPSERVER="+scenario),
 	}
 	if tune != nil {
 		tune(b)
@@ -628,6 +673,78 @@ func TestCodexTurnFailed(t *testing.T) {
 	}
 	if !sawError {
 		t.Errorf("expected an error event with the model failure; events %v", kinds(evs))
+	}
+}
+
+func TestCodexRetriableErrorContinuesTurn(t *testing.T) {
+	evs, err := collectEvents(t, "error-retry", Run{TaskID: "task1", Prompt: "recover"}, nil)
+	if err != nil {
+		t.Fatalf("Execute: %v (events: %v)", err, kinds(evs))
+	}
+	if got := firstText(evs); got != "recovered" {
+		t.Errorf("text = %q, want recovered", got)
+	}
+	if done := lastDone(t, evs); done.Status != "review" {
+		t.Errorf("done status = %q, want review", done.Status)
+	}
+	for _, ev := range evs {
+		if ev.Kind == protocol.TaskEventError {
+			t.Errorf("retriable notification emitted terminal error: %+v", ev)
+		}
+	}
+}
+
+func TestCodexTerminalErrorNotification(t *testing.T) {
+	evs, err := collectEvents(t, "error-terminal", Run{TaskID: "task1", Prompt: "fail"}, nil)
+	if err != nil {
+		t.Fatalf("Execute should treat a terminal error notification as a clean protocol completion: %v", err)
+	}
+	done := lastDone(t, evs)
+	if done.Status != "failed" || done.Content != "authentication expired" {
+		t.Errorf("done = status %q content %q, want failed authentication expired", done.Status, done.Content)
+	}
+	if len(evs) < 2 || evs[len(evs)-2].Kind != protocol.TaskEventError || evs[len(evs)-2].Content != "authentication expired" {
+		t.Errorf("terminal error event missing before done: %v", kinds(evs))
+	}
+}
+
+func TestCodexFileChangeAndReasoningEvents(t *testing.T) {
+	evs, err := collectEvents(t, "file-change-reasoning", Run{TaskID: "task1", Prompt: "edit"}, nil)
+	if err != nil {
+		t.Fatalf("Execute: %v (events: %v)", err, kinds(evs))
+	}
+	var toolUse, toolResult, thinking *protocol.TaskEvent
+	for i := range evs {
+		switch evs[i].Kind {
+		case protocol.TaskEventToolUse:
+			toolUse = &evs[i]
+		case protocol.TaskEventToolResult:
+			toolResult = &evs[i]
+		case protocol.TaskEventThinking:
+			thinking = &evs[i]
+		}
+	}
+	if toolUse == nil || toolUse.Name != "file_change" {
+		t.Fatalf("file-change tool_use missing: %v", kinds(evs))
+	}
+	var meta struct {
+		ToolKind  string   `json:"tool_kind"`
+		Locations []string `json:"locations"`
+	}
+	if err := json.Unmarshal(toolUse.Meta, &meta); err != nil {
+		t.Fatalf("tool_use meta: %v", err)
+	}
+	if meta.ToolKind != "edit" || strings.Join(meta.Locations, ",") != "one.go,two.go" {
+		t.Errorf("tool_use meta = %+v, want edit locations one.go,two.go", meta)
+	}
+	if toolResult == nil || toolResult.Content != "patch applied" {
+		t.Errorf("tool_result = %+v, want patch applied", toolResult)
+	}
+	if thinking == nil || thinking.Content != "checking the patch" {
+		t.Errorf("thinking = %+v, want checking the patch", thinking)
+	}
+	if done := lastDone(t, evs); done.Status != "review" {
+		t.Errorf("done status = %q, want review", done.Status)
 	}
 }
 
